@@ -405,7 +405,7 @@
 <div class="cosmos"></div>
 <div class="stars" id="stars"></div>
 
-<div id="previewBanner" style="position:fixed;left:0;right:0;bottom:0;z-index:9999;background:#e0b252;color:#1a1305;font:700 12px Manrope,sans-serif;text-align:center;padding:6px 10px">PREVIEW · ตัวอย่างระบบหลังบ้าน · การแก้ไขบันทึกในเบราว์เซอร์นี้เท่านั้น · ยังไม่ออนไลน์</div>
+<div id="previewBanner" style="position:fixed;left:0;right:0;bottom:0;z-index:9999;background:#e0b252;color:#1a1305;font:700 12px Manrope,sans-serif;text-align:center;padding:6px 10px">PREVIEW · ต่อฐานข้อมูลจริงแล้ว · ยังไม่เปิดสาธารณะ</div>
 <div class="loader" id="loader"><img class="loader-logo" id="loaderLogo" alt="ENDOORA"></div>
 
 <!-- NAV -->
@@ -626,6 +626,14 @@
     <div style="text-align:center;margin-bottom:10px"><img id="loginLogo" style="height:46px" alt="ENDOORA"></div>
     <h3 id="loginTitle" style="text-align:center;font-family:'Manrope'">เข้าสู่ระบบ</h3>
     <p id="loginSub" class="thai" style="text-align:center;color:var(--muted);font-size:13px;margin-bottom:18px">เข้าสู่จักรวาล Endoora ของคุณ</p>
+    <div id="oauthBox" style="display:none;gap:8px;margin-bottom:14px">
+      <button class="btn btn-ghost" style="justify-content:center" data-p="google" onclick="SUPA.oauth('google')">Continue with Google</button>
+      <button class="btn btn-ghost" style="justify-content:center" data-p="facebook" onclick="SUPA.oauth('facebook')">Continue with Facebook</button>
+      <button class="btn btn-ghost" style="justify-content:center" data-p="custom:line" onclick="SUPA.oauth('custom:line')">Continue with LINE</button>
+      <button class="btn btn-ghost" style="justify-content:center" data-p="azure" onclick="SUPA.oauth('azure')">Continue with Microsoft (Outlook / Teams)</button>
+      <button class="btn btn-ghost" style="justify-content:center" data-p="apple" onclick="SUPA.oauth('apple')">Continue with Apple</button>
+    </div>
+    <p id="oauthOr" class="thai" style="display:none;text-align:center;color:var(--muted-2);font-size:12px;margin-bottom:10px">หรือใช้อีเมล</p>
     <div class="aform">
       <label>อีเมล</label><input id="loginEmail" type="email" placeholder="you@email.com">
       <label>รหัสผ่าน</label><input id="loginPw" type="password" placeholder="••••••••" onkeydown="if(event.key==='Enter')doLogin()">
@@ -684,17 +692,32 @@ const MARK_IMG="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAUgAAADwCAYAAABi+v
 /* ============== DATABASE LAYER (window.storage with fallback) ============== */
 /* ============== SUPABASE CONFIG (\u0e27\u0e32\u0e07 URL + anon key \u0e02\u0e2d\u0e07\u0e04\u0e38\u0e13\u0e40\u0e1e\u0e37\u0e48\u0e2d\u0e40\u0e1b\u0e34\u0e14\u0e43\u0e0a\u0e49\u0e07\u0e32\u0e19) ============== */
 const SUPABASE_URL='https://ayqoprizaqzizoejpxce.supabase.co';      // <-- \u0e27\u0e32\u0e07 Project URL \u0e40\u0e0a\u0e48\u0e19 https://xxxx.supabase.co
-const SUPABASE_ANON_KEY='sb_publishable_-AnpwJ33HtfaP-SGTbS1g_1AVa5...';  // <-- \u0e27\u0e32\u0e07 anon public key
-const SUPA_ON=false;
+const SUPABASE_ANON_KEY='sb_publishable_-AnpuWJ33HtfaP-S6TbSig_iAVa5Fre';  // <-- \u0e27\u0e32\u0e07 anon public key
+const SUPA_ON=true;
 const SUPA={
   token:null,user:null,role:'user',
   _h(){const h={'apikey':SUPABASE_ANON_KEY,'Content-Type':'application/json'};if(this.token)h['Authorization']='Bearer '+this.token;return h;},
   async signUp(email,pw){const r=await fetch(SUPABASE_URL+'/auth/v1/signup',{method:'POST',headers:{'apikey':SUPABASE_ANON_KEY,'Content-Type':'application/json'},body:JSON.stringify({email,password:pw})});const d=await r.json();if(d.access_token)this._login(d);return d;},
   async signIn(email,pw){const r=await fetch(SUPABASE_URL+'/auth/v1/token?grant_type=password',{method:'POST',headers:{'apikey':SUPABASE_ANON_KEY,'Content-Type':'application/json'},body:JSON.stringify({email,password:pw})});const d=await r.json();if(d.access_token)this._login(d);return d;},
-  _login(d){this.token=d.access_token;this.user=d.user;},
-  signOut(){this.token=null;this.user=null;this.role='user';},
+  _login(d){this.token=d.access_token;this.user=d.user||this.user;this.refresh=d.refresh_token||this.refresh;
+    this.exp=Date.now()+((d.expires_in||3600)*1000);
+    try{localStorage.setItem('endoora:session',JSON.stringify({t:this.token,r:this.refresh,e:this.exp,u:this.user}))}catch(e){}},
+  signOut(){this.token=null;this.user=null;this.refresh=null;this.role='user';try{localStorage.removeItem('endoora:session')}catch(e){}},
+  async getUser(){const r=await fetch(SUPABASE_URL+'/auth/v1/user',{headers:this._h()});return r.ok?await r.json():null;},
+  async refreshSession(){if(!this.refresh)return false;const r=await fetch(SUPABASE_URL+'/auth/v1/token?grant_type=refresh_token',{method:'POST',headers:{'apikey':SUPABASE_ANON_KEY,'Content-Type':'application/json'},body:JSON.stringify({refresh_token:this.refresh})});const d=await r.json();if(d.access_token){this._login(d);return true;}this.signOut();return false;},
+  async restore(){
+    // returning from Google / Facebook / Microsoft / Apple / LINE
+    const hp=new URLSearchParams(location.hash.slice(1));
+    if(hp.get('access_token')){this.token=hp.get('access_token');this.refresh=hp.get('refresh_token');history.replaceState(null,'',location.pathname+location.search);
+      const u=await this.getUser();if(u){this._login({access_token:this.token,refresh_token:this.refresh,expires_in:parseInt(hp.get('expires_in'))||3600,user:u});}}
+    else if(hp.get('error_description')){history.replaceState(null,'',location.pathname+location.search);setTimeout(()=>{const e=document.getElementById('loginErr');if(e)e.textContent=hp.get('error_description');},300);}
+    else{try{const s=JSON.parse(localStorage.getItem('endoora:session')||'null');if(s&&s.t){this.token=s.t;this.refresh=s.r;this.exp=s.e;this.user=s.u;if(Date.now()>(s.e-60000))await this.refreshSession();}}catch(e){}}
+    if(this.token){await this.fetchRole();}
+    return !!this.token;
+  },
+  oauth(provider){location.href=SUPABASE_URL+'/auth/v1/authorize?provider='+encodeURIComponent(provider)+'&redirect_to='+encodeURIComponent(location.origin+location.pathname);},
   async fetchRole(){try{const r=await fetch(SUPABASE_URL+'/rest/v1/profiles?select=role,display_name&id=eq.'+this.user.id,{headers:this._h()});const a=await r.json();if(a&&a[0]){this.role=a[0].role||'user';return a[0];}}catch(e){}return null;},
-  async kvGet(k,shared){const q=shared?('?select=v&shared=eq.true&k=eq.'+encodeURIComponent(k)+'&limit=1'):('?select=v&owner=eq.'+this.user.id+'&k=eq.'+encodeURIComponent(k)+'&limit=1');const r=await fetch(SUPABASE_URL+'/rest/v1/kv_store'+q,{headers:this._h()});const a=await r.json();return (a&&a[0])?a[0].v:null;},
+  async kvGet(k,shared){const q=shared?('?select=v&shared=eq.true&k=eq.'+encodeURIComponent(k)+'&order=updated_at.desc&limit=1'):('?select=v&owner=eq.'+this.user.id+'&k=eq.'+encodeURIComponent(k)+'&limit=1');const r=await fetch(SUPABASE_URL+'/rest/v1/kv_store'+q,{headers:this._h()});const a=await r.json();return (a&&a[0])?a[0].v:null;},
   async kvSet(k,v,shared){await fetch(SUPABASE_URL+'/rest/v1/kv_store?on_conflict=owner,k',{method:'POST',headers:Object.assign(this._h(),{'Prefer':'resolution=merge-duplicates,return=minimal'}),body:JSON.stringify([{owner:this.user.id,k,v,shared:!!shared}])});},
   async kvList(prefix,shared){const q=shared?('?select=k&shared=eq.true&k=like.'+encodeURIComponent(prefix+'*')):('?select=k&owner=eq.'+this.user.id+'&k=like.'+encodeURIComponent(prefix+'*'));const r=await fetch(SUPABASE_URL+'/rest/v1/kv_store'+q,{headers:this._h()});const a=await r.json();return (a||[]).map(x=>x.k);},
   async kvDel(k,shared){await fetch(SUPABASE_URL+'/rest/v1/kv_store?owner=eq.'+this.user.id+'&k=eq.'+encodeURIComponent(k),{method:'DELETE',headers:this._h()});}
@@ -868,7 +891,7 @@ async function addXP(amount,reason){
 
 /* ============== LEADERBOARD (shared) ============== */
 async function syncLeaderboard(){
-  await DB.set('leaderboard:me',{name:P.name,xp:totalXP(P),lv:P.level},true);
+  await DB.set('leaderboard:me',{name:P.name,xp:totalXP(P),lv:P.level});
 }
 function totalXP(p){let t=p.xp;for(let i=1;i<p.level;i++)t+=xpForLevel(i);return t}
 async function getLeaders(){
@@ -1220,6 +1243,7 @@ let isAdmin=false;
 function openAdmin(){
   if(isAdmin){go('admin');adminTab('dash');return;}
   if(SUPA_ON&&SUPA.role==='admin'){isAdmin=true;updateRoleUI();go('admin');adminTab('dash');return;}
+  if(SUPA_ON){toast('🔒 หลังบ้านสำหรับแอดมินเท่านั้น');return;}
   showPin();
 }
 function showPin(){document.getElementById('pinErr').textContent='';document.getElementById('pinInput').value='';document.getElementById('pinModal').classList.add('show');setTimeout(()=>{const e=document.getElementById('pinInput');if(e)e.focus();},120);}
@@ -1556,7 +1580,12 @@ function closePlayer(){document.getElementById('playerModal').classList.remove('
 
 /* ============== LOGIN (Supabase) ============== */
 let loginMode='in';
-function showLogin(){document.getElementById('loginModal').classList.add('show');renderLoginMode();setTimeout(()=>{const e=document.getElementById('loginEmail');if(e)e.focus();},150);}
+async function showOAuthButtons(){
+  try{const r=await fetch(SUPABASE_URL+'/auth/v1/settings',{headers:{apikey:SUPABASE_ANON_KEY}});const st=await r.json();const ex=(st&&st.external)||{};let n=0;
+    document.querySelectorAll('#oauthBox [data-p]').forEach(b=>{const p=b.dataset.p;const on=!!(ex[p]||(p.startsWith('custom:')&&ex[p.slice(7)]));b.style.display=on?'':'none';if(on)n++;});
+    document.getElementById('oauthBox').style.display=n?'grid':'none';document.getElementById('oauthOr').style.display=n?'':'none';}catch(e){}
+}
+function showLogin(){showOAuthButtons();document.getElementById('loginModal').classList.add('show');renderLoginMode();setTimeout(()=>{const e=document.getElementById('loginEmail');if(e)e.focus();},150);}
 function toggleLoginMode(){loginMode=loginMode==='in'?'up':'in';renderLoginMode();}
 function renderLoginMode(){
   const inMode=loginMode==='in';
@@ -1573,6 +1602,7 @@ async function doLogin(){
   err.textContent='...';
   try{
     const d=loginMode==='in'?await SUPA.signIn(email,pw):await SUPA.signUp(email,pw);
+    if(d&&!d.access_token&&loginMode==='up'&&(d.id||d.user)){err.textContent='ส่งลิงก์ยืนยันไปที่อีเมลแล้ว กรุณากดยืนยันแล้วเข้าสู่ระบบ';return;}
     if(d&&d.access_token){await SUPA.fetchRole();document.getElementById('loginModal').classList.remove('show');await boot();toast('\u2705 \u0e22\u0e34\u0e19\u0e14\u0e35\u0e15\u0e49\u0e2d\u0e19\u0e23\u0e31\u0e1a, '+(SUPA.user.email||'').split('@')[0]);}
     else{err.textContent=(d&&(d.msg||d.error_description||d.error_code||d.error))||'\u0e44\u0e21\u0e48\u0e2a\u0e33\u0e40\u0e23\u0e47\u0e08 \u0e25\u0e2d\u0e07\u0e43\u0e2b\u0e21\u0e48';}
   }catch(e){err.textContent='\u0e40\u0e0a\u0e37\u0e48\u0e2d\u0e21\u0e15\u0e48\u0e2d\u0e44\u0e21\u0e48\u0e44\u0e14\u0e49 \u2014 \u0e15\u0e23\u0e27\u0e08 URL/Key';}
@@ -1676,6 +1706,7 @@ async function boot(){
   document.getElementById('loader').classList.add('hide');
 }
 (async function init(){
+  if(SUPA_ON){try{await SUPA.restore();}catch(e){console.warn('restore',e)}}
   if(SUPA_ON && !SUPA.token){document.getElementById('loader').classList.add('hide');showLogin();return;}
   await boot();
 })();
