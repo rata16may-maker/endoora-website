@@ -1,6 +1,6 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>ENDOORA — All-in-one Creative Universe</title>
+<title>[PREVIEW] ENDOORA — All-in-one Creative Universe</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Sans+Thai:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -405,6 +405,7 @@
 <div class="cosmos"></div>
 <div class="stars" id="stars"></div>
 
+<div id="previewBanner" style="position:fixed;left:0;right:0;bottom:0;z-index:9999;background:#e0b252;color:#1a1305;font:700 12px Manrope,sans-serif;text-align:center;padding:6px 10px">PREVIEW · ตัวอย่างระบบหลังบ้าน · การแก้ไขบันทึกในเบราว์เซอร์นี้เท่านั้น · ยังไม่ออนไลน์</div>
 <div class="loader" id="loader"><img class="loader-logo" id="loaderLogo" alt="ENDOORA"></div>
 
 <!-- NAV -->
@@ -589,6 +590,8 @@
       <div class="admin-tab on" data-t="dash" onclick="adminTab('dash')">Dashboard</div>
       <div class="admin-tab" data-t="content" onclick="adminTab('content')">Content (สื่อ)</div>
       <div class="admin-tab" data-t="lessons" onclick="adminTab('lessons')">Lessons &amp; Quiz</div>
+      <div class="admin-tab" data-t="text" onclick="adminTab('text')">Site text (ข้อความ)</div>
+      <div class="admin-tab" data-t="history" onclick="adminTab('history')">History (ย้อนกลับ)</div>
       <div class="admin-tab" data-t="settings" onclick="adminTab('settings')">Settings</div>
     </div>
     <div id="adminBody"></div>
@@ -613,7 +616,7 @@
       <button class="btn btn-ghost btn-sm" style="flex:1;justify-content:center" onclick="document.getElementById('pinModal').classList.remove('show')">ยกเลิก</button>
       <button class="btn btn-primary btn-sm" style="flex:1;justify-content:center" onclick="submitPin()">เข้าสู่ระบบ</button>
     </div>
-    <p class="thai" style="color:var(--muted-2);font-size:11px;margin-top:14px">PIN เริ่มต้น: 1234 (เปลี่ยนได้ใน Settings)</p>
+    <p class="thai" style="color:var(--muted-2);font-size:11px;margin-top:14px">ระบบ PIN นี้ใช้ชั่วคราวในตัวอย่าง จะเปลี่ยนเป็นการล็อกอินบัญชีแอดมิน</p>
   </div>
 </div>
 
@@ -705,10 +708,12 @@ const DB={
   async get(k,shared=false){
     if(this._supa()){try{return await SUPA.kvGet(k,shared)}catch(e){console.warn('supa get',e)}}
     if(this._ls()){try{const r=await window.storage.get(k,shared);return r?JSON.parse(r.value):null}catch(e){return this._mem[k]??null}}
+    try{const r=localStorage.getItem('endoora:'+k);if(r!==null)return JSON.parse(r)}catch(e){}
     return this._mem[k]??null;
   },
   async set(k,v,shared=false){
     this._mem[k]=v;
+    try{localStorage.setItem('endoora:'+k,JSON.stringify(v))}catch(e){console.warn('local save',e);if(typeof toast==='function')toast('⚠️ พื้นที่เก็บในเบราว์เซอร์เต็ม ลองใช้รูปที่เล็กลง');}
     if(this._supa()){try{await SUPA.kvSet(k,v,shared);return v}catch(e){console.warn('supa set',e)}}
     if(this._ls()){try{await window.storage.set(k,JSON.stringify(v),shared)}catch(e){}}
     return v;
@@ -720,9 +725,30 @@ const DB={
   },
   async del(k,shared=false){
     delete this._mem[k];
+    try{localStorage.removeItem('endoora:'+k)}catch(e){}
     if(this._supa()){try{await SUPA.kvDel(k,shared);return}catch(e){console.warn('supa del',e)}}
     if(this._ls()){try{await window.storage.delete(k,shared)}catch(e){}}
   }
+};
+
+
+/* ============== VERSION HISTORY (rewind) ============== */
+const HIST_KEY='cms:history',HIST_MAX=40;
+const HIST_LABEL={'cms:content':'Content (สื่อ)','cms:lessons':'Lessons & Quiz','cms:settings':'Settings','cms:text':'Site text (ข้อความ)'};
+const _dbSet=DB.set.bind(DB);
+DB.set=async function(k,v,shared=false){
+  if(k.startsWith('cms:')&&k!==HIST_KEY){
+    try{
+      const prev=await DB.get(k,shared);
+      if((prev!==null||k==='cms:text')&&JSON.stringify(prev)!==JSON.stringify(v)){
+        const h=(await DB.get(HIST_KEY,true))||[];
+        h.unshift({id:'h'+Date.now()+Math.floor(Math.random()*1000),ts:new Date().toISOString(),key:k,label:HIST_LABEL[k]||k,
+          by:(SUPA_ON&&SUPA.user&&SUPA.user.email)||'Admin',prev});
+        await _dbSet(HIST_KEY,h.slice(0,HIST_MAX),true);
+      }
+    }catch(e){console.warn('history',e)}
+  }
+  return _dbSet(k,v,shared);
 };
 
 /* ============== GAME CONFIG ============== */
@@ -883,11 +909,11 @@ function renderFeatured(){
 }
 function cardHTML(c,i,end){
   return `<div class="ccard" onclick="playContent('${c.id}')">
-    <div class="thumb" style="background:${bgFor(c.tag)}">
+    <div class="thumb" style="background:${c.img?`url('${c.img}') center/cover`:bgFor(c.tag)}">
       <span class="ttag ${c.tag}">${c.label}</span>
       <span class="dur">${c.dur}</span>
       <div class="play"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></div>
-      <div style="position:absolute;inset:0;display:grid;place-items:center;font-size:40px;opacity:.5">${c.ic}</div>
+      ${c.img?'':`<div style="position:absolute;inset:0;display:grid;place-items:center;font-size:40px;opacity:.5">${c.ic}</div>`}
     </div>
     <div class="body"><div class="h">${c.h}</div><div class="s thai">${c.s}</div>${c.by?`<div class="by">${c.by}</div>`:''}</div>
   </div>`;
@@ -915,7 +941,7 @@ function renderLessons(){
     const locked=P.level<l.reqLv;
     const done=P.doneLessons.includes(l.id);
     return `<div class="lesson ${locked?'locked':''}">
-      <div class="lthumb">${l.ic}${done?'<div class="done">✓</div>':locked?'<div class="lock">🔒</div>':''}</div>
+      <div class="lthumb" style="${l.img?`background:url('${l.img}') center/cover`:''}">${l.img?'':l.ic}${done?'<div class="done">✓</div>':locked?'<div class="lock">🔒</div>':''}</div>
       <div class="lb"><h3>${l.h}</h3><div class="ld thai">${l.d}</div>
         <div class="lf"><span class="xp">+${l.xp} XP</span>
         ${locked?`<span style="font-size:11px;color:var(--muted)">🔒 Level ${l.reqLv}</span>`
@@ -1162,6 +1188,8 @@ const DICT={
  div_asked:{en:'\u2705 Asked today',th:'\u2705 \u0e2b\u0e30\u0e2b\u0e2d\u0e07\u0e48\u0e32\u0e27'},
 };
 
+const DICT_ORIG=JSON.parse(JSON.stringify(DICT));
+function applyTextOverrides(tx){for(const k in DICT_ORIG){DICT[k]=Object.assign({},DICT_ORIG[k]);}if(tx){for(const k in tx){if(DICT[k])Object.assign(DICT[k],tx[k]);}}}
 function t(k){const d=DICT[k];return d?(d[LANG]||d.en):k;}
 function applyLang(){
   document.querySelectorAll('[data-i18n]').forEach(e=>{const k=e.getAttribute('data-i18n');if(DICT[k])e.textContent=DICT[k][LANG]||DICT[k].en;});
@@ -1180,7 +1208,9 @@ async function loadCMS(){
   LESSONS=await DB.get('cms:lessons',true);
   if(!LESSONS){LESSONS=clone(DEFAULT_LESSONS);await DB.set('cms:lessons',LESSONS,true);}
   const st=await DB.get('cms:settings',true);
-  if(st){if(st.brandName)SETTINGS.brandName=st.brandName;if(st.adminPin)SETTINGS.adminPin=st.adminPin;}
+  if(st){if(st.brandName)SETTINGS.brandName=st.brandName;if(st.adminPin)SETTINGS.adminPin=st.adminPin;SETTINGS.logo=st.logo||'';}
+  applyTextOverrides(await DB.get('cms:text',true));
+  applyBrand();
 }
 async function saveContent(){await DB.set('cms:content',FEATURED,true)}
 async function saveLessons(){await DB.set('cms:lessons',LESSONS,true)}
@@ -1208,6 +1238,8 @@ function adminTab(t){
   if(t==='content')renderAdminContent();
   if(t==='lessons')renderAdminLessons();
   if(t==='settings')renderAdminSettings();
+  if(t==='text')renderAdminText();
+  if(t==='history')renderAdminHistory();
 }
 function renderAdminDash(){
   const qs=LESSONS.reduce((a,l)=>a+(l.quiz?l.quiz.length:0),0);
@@ -1225,7 +1257,7 @@ function renderAdminDash(){
 }
 
 /* ----- CONTENT CRUD ----- */
-const WORLDS={the_end:'\U0001F319 The End',the_door:'\U0001F6AA The Door',new_era:'\U0001F30C The New Era'};
+const WORLDS={the_end:'\u{1F319} The End',the_door:'\u{1F6AA} The Door',new_era:'\u{1F30C} The New Era'};
 function renderAdminContent(){
   let rows=FEATURED.map(c=>`<tr>
     <td><span class="tpill ${c.tag}">${c.tag}</span></td>
@@ -1249,18 +1281,19 @@ function contentForm(id){
     <div class="qx"><div class="qt">${id?'\u0e41\u0e01\u0e49\u0e44\u0e02\u0e04\u0e2d\u0e19\u0e40\u0e17\u0e19\u0e15\u0e4c':'\u0e40\u0e1e\u0e34\u0e48\u0e21\u0e04\u0e2d\u0e19\u0e40\u0e17\u0e19\u0e15\u0e4c\u0e43\u0e2b\u0e21\u0e48'}</div><div class="close" onclick="closeAdminModal()">\u00d7</div></div>
     <div class="aform">
       <div class="row2">
-        <div><label>\u0e1b\u0e23\u0e30\u0e40\u0e20\u0e17</label><select id="f_tag">${opt('music','\U0001F3B5 Music')}${opt('story','\u2709\uFE0F Story')}${opt('podcast','\U0001F399\uFE0F Podcast')}${opt('lesson','\U0001F4D6 Lesson')}${opt('video','\U0001F3AC Video')}</select></div>
-        <div><label>\u0e42\u0e25\u0e01 (\u0e41\u0e2a\u0e14\u0e07\u0e17\u0e35\u0e48\u0e2b\u0e19\u0e49\u0e32\u0e44\u0e2b\u0e19)</label><select id="f_world">${wopt('the_end','\U0001F319 The End')}${wopt('the_door','\U0001F6AA The Door')}${wopt('new_era','\U0001F30C The New Era')}</select></div>
+        <div><label>\u0e1b\u0e23\u0e30\u0e40\u0e20\u0e17</label><select id="f_tag">${opt('music','\u{1F3B5} Music')}${opt('story','\u2709\uFE0F Story')}${opt('podcast','\u{1F399}\uFE0F Podcast')}${opt('lesson','\u{1F4D6} Lesson')}${opt('video','\u{1F3AC} Video')}</select></div>
+        <div><label>\u0e42\u0e25\u0e01 (\u0e41\u0e2a\u0e14\u0e07\u0e17\u0e35\u0e48\u0e2b\u0e19\u0e49\u0e32\u0e44\u0e2b\u0e19)</label><select id="f_world">${wopt('the_end','\u{1F319} The End')}${wopt('the_door','\u{1F6AA} The Door')}${wopt('new_era','\u{1F30C} The New Era')}</select></div>
       </div>
       <label>\u0e0a\u0e37\u0e48\u0e2d (EN / \u0e2b\u0e25\u0e31\u0e01)</label><input id="f_h" value="${(c.h||'').replace(/"/g,'&quot;')}" placeholder="You're Not Alone">
       <label>\u0e04\u0e33\u0e1a\u0e23\u0e23\u0e22\u0e32\u0e22 (TH)</label><input id="f_s" value="${(c.s||'').replace(/"/g,'&quot;')}" placeholder="\u0e40\u0e1e\u0e25\u0e07\u0e1b\u0e25\u0e2d\u0e1a\u0e1b\u0e23\u0e30\u0e42\u0e25\u0e21\u0e43\u0e08">
       <div class="row3">
-        <div><label>\u0e44\u0e2d\u0e04\u0e2d\u0e19 (emoji)</label><input id="f_ic" value="${c.ic||''}" placeholder="\U0001F3B5"></div>
+        <div><label>\u0e44\u0e2d\u0e04\u0e2d\u0e19 (emoji)</label><input id="f_ic" value="${c.ic||''}" placeholder="\u{1F3B5}"></div>
         <div><label>\u0e04\u0e27\u0e32\u0e21\u0e22\u0e32\u0e27</label><input id="f_dur" value="${c.dur||''}" placeholder="3:45"></div>
         <div><label>XP</label><input id="f_xp" type="number" value="${c.xp||10}"></div>
       </div>
       <label>\u0e25\u0e34\u0e07\u0e01\u0e4c YouTube / Spotify (\u0e44\u0e21\u0e48\u0e1a\u0e31\u0e07\u0e04\u0e31\u0e1a)</label><input id="f_url" value="${c.url||''}" placeholder="https://youtube.com/watch?v=...">
       <label>Byline (\u0e44\u0e21\u0e48\u0e1a\u0e31\u0e07\u0e04\u0e31\u0e1a)</label><input id="f_by" value="${c.by||''}" placeholder="by Endoora Team">
+      ${imgField('f_img',c.img)}
     </div>
     <div class="quiz-foot"><button class="btn btn-ghost btn-sm" onclick="closeAdminModal()">\u0e22\u0e01\u0e40\u0e25\u0e34\u0e01</button>
       <button class="btn btn-primary btn-sm" onclick="saveContentItem('${id||''}')">\u0e1a\u0e31\u0e19\u0e17\u0e36\u0e01</button></div>`;
@@ -1272,21 +1305,21 @@ async function saveContentItem(id){
   const tag=g('tag');
   const obj={id:id||('c'+Date.now()),tag,label:(TYPES[tag]||TYPES.video).label,h,s:g('s').trim(),
     by:g('by').trim(),dur:g('dur').trim(),ic:g('ic').trim()||(TYPES[tag]||TYPES.video).ic,
-    world:g('world'),xp:parseInt(g('xp'))||10,url:g('url').trim()};
+    world:g('world'),xp:parseInt(g('xp'))||10,url:g('url').trim(),img:g('img').trim()};
   if(id){const i=FEATURED.findIndex(x=>x.id===id);FEATURED[i]=obj;}else{FEATURED.unshift(obj);}
   await saveContent();closeAdminModal();renderAdminContent();renderFeatured();
   toast(id?'\u2705 \u0e41\u0e01\u0e49\u0e44\u0e02\u0e41\u0e25\u0e49\u0e27':'\u2705 \u0e40\u0e1e\u0e34\u0e48\u0e21\u0e04\u0e2d\u0e19\u0e40\u0e17\u0e19\u0e15\u0e4c\u0e41\u0e25\u0e49\u0e27');
 }
 async function deleteContent(id){
   if(!confirm('\u0e25\u0e1a\u0e04\u0e2d\u0e19\u0e40\u0e17\u0e19\u0e15\u0e4c\u0e19\u0e35\u0e49?'))return;
-  FEATURED=FEATURED.filter(x=>x.id!==id);await saveContent();renderAdminContent();renderFeatured();toast('\U0001F5D1 \u0e25\u0e1a\u0e41\u0e25\u0e49\u0e27');
+  FEATURED=FEATURED.filter(x=>x.id!==id);await saveContent();renderAdminContent();renderFeatured();toast('\u{1F5D1} \u0e25\u0e1a\u0e41\u0e25\u0e49\u0e27');
 }
 
 /* ----- LESSON CRUD ----- */
 let _el=null;
 function renderAdminLessons(){
   let cards=LESSONS.map(l=>`<div class="lcard">
-    <div class="lic">${l.ic||'\U0001F4D6'}</div>
+    <div class="lic">${l.ic||'\u{1F4D6}'}</div>
     <div class="linfo"><div class="lh">${l.h}</div>
       <div class="lm thai">+${l.xp} XP \u00b7 \u0e1b\u0e25\u0e14\u0e25\u0e47\u0e2d\u0e01 Lv ${l.reqLv} \u00b7 ${l.quiz?l.quiz.length:0} \u0e04\u0e33\u0e16\u0e32\u0e21</div></div>
     <div class="arow-act"><button class="abtn" onclick="lessonForm('${l.id}')">\u0e41\u0e01\u0e49\u0e44\u0e02</button><button class="abtn del" onclick="deleteLesson('${l.id}')">\u0e25\u0e1a</button></div>
@@ -1297,7 +1330,7 @@ function renderAdminLessons(){
     ${cards||empt('\u0e22\u0e31\u0e07\u0e44\u0e21\u0e48\u0e21\u0e35\u0e1a\u0e17\u0e40\u0e23\u0e35\u0e22\u0e19')}`;
 }
 function lessonForm(id){
-  _el=id?clone(LESSONS.find(x=>x.id===id)):{id:'',ic:'\U0001F4D6',h:'',d:'',xp:120,reqLv:1,quiz:[{q:'',o:['','','',''],a:0}]};
+  _el=id?clone(LESSONS.find(x=>x.id===id)):{id:'',ic:'\u{1F4D6}',h:'',d:'',xp:120,reqLv:1,quiz:[{q:'',o:['','','',''],a:0}]};
   _el._editId=id||'';
   renderLessonForm();
   document.getElementById('adminModal').classList.add('show');
@@ -1318,12 +1351,13 @@ function renderLessonForm(){
     <div class="qx"><div class="qt">${_el._editId?'\u0e41\u0e01\u0e49\u0e44\u0e02\u0e1a\u0e17\u0e40\u0e23\u0e35\u0e22\u0e19':'\u0e40\u0e1e\u0e34\u0e48\u0e21\u0e1a\u0e17\u0e40\u0e23\u0e35\u0e22\u0e19\u0e43\u0e2b\u0e21\u0e48'}</div><div class="close" onclick="closeAdminModal()">\u00d7</div></div>
     <div class="aform">
       <div class="row3">
-        <div><label>\u0e44\u0e2d\u0e04\u0e2d\u0e19</label><input value="${_el.ic||''}" oninput="_el.ic=this.value" placeholder="\U0001F4D6"></div>
+        <div><label>\u0e44\u0e2d\u0e04\u0e2d\u0e19</label><input value="${_el.ic||''}" oninput="_el.ic=this.value" placeholder="\u{1F4D6}"></div>
         <div><label>XP</label><input type="number" value="${_el.xp}" oninput="_el.xp=parseInt(this.value)||0"></div>
         <div><label>\u0e1b\u0e25\u0e14\u0e25\u0e47\u0e2d\u0e01\u0e17\u0e35\u0e48 Level</label><input type="number" value="${_el.reqLv}" oninput="_el.reqLv=parseInt(this.value)||1"></div>
       </div>
       <label>\u0e0a\u0e37\u0e48\u0e2d\u0e1a\u0e17\u0e40\u0e23\u0e35\u0e22\u0e19</label><input value="${(_el.h||'').replace(/"/g,'&quot;')}" oninput="_el.h=this.value" placeholder="Growth Mindset 101">
       <label>\u0e04\u0e33\u0e2d\u0e08\u0e34\u0e1a\u0e32\u0e22 (TH)</label><textarea oninput="_el.d=this.value" placeholder="...">${_el.d||''}</textarea>
+      ${imgField('l_img',_el.img,"_el.img=this.value")}
       <div style="display:flex;justify-content:space-between;align-items:center;margin:20px 0 4px">
         <label style="margin:0">\u0e04\u0e33\u0e16\u0e32\u0e21 Quiz (${_el.quiz.length})</label>
         <button class="abtn" onclick="addQ()">\uFF0B \u0e40\u0e1e\u0e34\u0e48\u0e21\u0e04\u0e33\u0e16\u0e32\u0e21</button>
@@ -1339,7 +1373,7 @@ async function saveLessonItem(){
   if(!_el.h.trim()){alert('\u0e01\u0e23\u0e38\u0e13\u0e32\u0e43\u0e2a\u0e48\u0e0a\u0e37\u0e48\u0e2d\u0e1a\u0e17\u0e40\u0e23\u0e35\u0e22\u0e19');return;}
   for(const q of _el.quiz){if(!q.q.trim()||q.o.some(o=>!o.trim())){alert('\u0e01\u0e23\u0e38\u0e13\u0e32\u0e01\u0e23\u0e2d\u0e01\u0e04\u0e33\u0e16\u0e32\u0e21\u0e41\u0e25\u0e30\u0e15\u0e31\u0e27\u0e40\u0e25\u0e37\u0e2d\u0e01\u0e43\u0e2b\u0e49\u0e04\u0e23\u0e1a');return;}}
   const id=_el._editId; delete _el._editId;
-  if(!_el.ic.trim())_el.ic='\U0001F4D6';
+  if(!_el.ic.trim())_el.ic='\u{1F4D6}';
   if(id){const i=LESSONS.findIndex(x=>x.id===id);LESSONS[i]=_el;}
   else{_el.id='l'+Date.now();LESSONS.push(_el);}
   await saveLessons();closeAdminModal();renderAdminLessons();renderLessons();
@@ -1347,7 +1381,7 @@ async function saveLessonItem(){
 }
 async function deleteLesson(id){
   if(!confirm('\u0e25\u0e1a\u0e1a\u0e17\u0e40\u0e23\u0e35\u0e22\u0e19\u0e19\u0e35\u0e49?'))return;
-  LESSONS=LESSONS.filter(x=>x.id!==id);await saveLessons();renderAdminLessons();renderLessons();toast('\U0001F5D1 \u0e25\u0e1a\u0e41\u0e25\u0e49\u0e27');
+  LESSONS=LESSONS.filter(x=>x.id!==id);await saveLessons();renderAdminLessons();renderLessons();toast('\u{1F5D1} \u0e25\u0e1a\u0e41\u0e25\u0e49\u0e27');
 }
 
 /* ----- SETTINGS ----- */
@@ -1359,27 +1393,33 @@ function renderAdminSettings(){
     : `<p style="color:var(--muted);font-size:13px" class="thai">\u0e02\u0e13\u0e30\u0e19\u0e35\u0e49\u0e23\u0e31\u0e19\u0e41\u0e1a\u0e1a Local (\u0e02\u0e49\u0e2d\u0e21\u0e39\u0e25\u0e40\u0e01\u0e47\u0e1a\u0e43\u0e19\u0e40\u0e1a\u0e23\u0e32\u0e27\u0e4c\u0e40\u0e0b\u0e2d\u0e23\u0e4c) \u00b7 \u0e43\u0e2a\u0e48 SUPABASE_URL + ANON_KEY \u0e43\u0e19\u0e42\u0e04\u0e49\u0e14\u0e40\u0e1e\u0e37\u0e48\u0e2d\u0e40\u0e1b\u0e34\u0e14 sync \u0e02\u0e49\u0e32\u0e21\u0e40\u0e04\u0e23\u0e37\u0e48\u0e2d\u0e07 + \u0e23\u0e30\u0e1a\u0e1a Login</p>`;
   document.getElementById('adminBody').innerHTML=`
     <div class="panel" style="margin-bottom:16px">
-      <h3 style="font-size:16px;margin-bottom:10px">\U0001F464 \u0e1a\u0e31\u0e0d\u0e0a\u0e35 / \u0e2a\u0e34\u0e17\u0e18\u0e34\u0e4c\u0e01\u0e32\u0e23\u0e40\u0e02\u0e49\u0e32\u0e16\u0e36\u0e07</h3>${acct}
+      <h3 style="font-size:16px;margin-bottom:10px">\u{1F464} \u0e1a\u0e31\u0e0d\u0e0a\u0e35 / \u0e2a\u0e34\u0e17\u0e18\u0e34\u0e4c\u0e01\u0e32\u0e23\u0e40\u0e02\u0e49\u0e32\u0e16\u0e36\u0e07</h3>${acct}
     </div>
     <div class="panel" style="margin-bottom:16px">
-      <h3 style="font-size:16px;margin-bottom:6px">\U0001F511 PIN \u0e2b\u0e25\u0e31\u0e07\u0e1a\u0e49\u0e32\u0e19 (Admin)</h3>
+      <h3 style="font-size:16px;margin-bottom:6px">\u{1F511} PIN \u0e2b\u0e25\u0e31\u0e07\u0e1a\u0e49\u0e32\u0e19 (Admin)</h3>
       <p style="color:var(--muted);font-size:13px;margin-bottom:6px" class="thai">\u0e01\u0e31\u0e19\u0e1a\u0e38\u0e04\u0e04\u0e25\u0e17\u0e31\u0e48\u0e27\u0e44\u0e1b\u0e40\u0e02\u0e49\u0e32 back office</p>
       <div class="aform"><input id="set_pin" type="text" value="${SETTINGS.adminPin||'1234'}"></div>
       <button class="btn btn-primary btn-sm" style="margin-top:12px" onclick="savePin()">\u0e1a\u0e31\u0e19\u0e17\u0e36\u0e01 PIN</button>
     </div>
     <div class="panel" style="margin-bottom:16px">
-      <h3 style="font-size:16px;margin-bottom:6px">\U0001F3F7 \u0e0a\u0e37\u0e48\u0e2d\u0e41\u0e1a\u0e23\u0e19\u0e14\u0e4c</h3>
+      <h3 style="font-size:16px;margin-bottom:6px">\u{1F3F7} \u0e0a\u0e37\u0e48\u0e2d\u0e41\u0e1a\u0e23\u0e19\u0e14\u0e4c</h3>
       <div class="aform"><input id="set_brand" value="${SETTINGS.brandName}"></div>
       <button class="btn btn-primary btn-sm" style="margin-top:12px" onclick="saveBrand()">\u0e1a\u0e31\u0e19\u0e17\u0e36\u0e01</button>
     </div>
     <div class="panel" style="margin-bottom:16px">
-      <h3 style="font-size:16px;margin-bottom:6px">\U0001F4E5 \u0e19\u0e33\u0e40\u0e02\u0e49\u0e32\u0e04\u0e2d\u0e19\u0e40\u0e17\u0e19\u0e15\u0e4c (Excel / CSV / JSON)</h3>
+      <h3 style="font-size:16px;margin-bottom:6px">\u{1F4E5} \u0e19\u0e33\u0e40\u0e02\u0e49\u0e32\u0e04\u0e2d\u0e19\u0e40\u0e17\u0e19\u0e15\u0e4c (Excel / CSV / JSON)</h3>
       <p style="color:var(--muted);font-size:13px;margin-bottom:6px" class="thai">\u0e23\u0e2d\u0e07\u0e23\u0e31\u0e1a VIDEO_LIBRARY \u0e08\u0e32\u0e01 Planner \u2014 \u0e04\u0e2d\u0e25\u0e31\u0e21\u0e19\u0e4c\u0e17\u0e35\u0e48\u0e23\u0e2d\u0e07\u0e23\u0e31\u0e1a: Title, Format/Type, Series, youtube_id/URL, Duration</p>
       <div class="imp-zone">
         <label class="imp-lbl">\uFF0B \u0e40\u0e25\u0e37\u0e2d\u0e01\u0e44\u0e1f\u0e25\u0e4c (.xlsx / .csv / .json)
           <input type="file" accept=".xlsx,.xls,.csv,.json" onchange="onImportFile(this)"></label>
       </div>
       <button class="btn btn-ghost btn-sm" style="margin-top:12px" onclick="exportData()">\u2B07 Export JSON</button>
+    </div>
+    <div class="panel" style="margin-bottom:16px">
+      <h3 style="font-size:16px;margin-bottom:6px">🖼 โลโก้เว็บไซต์</h3>
+      <p style="color:var(--muted);font-size:13px;margin-bottom:6px" class="thai">อัปโหลดโลโก้ใหม่ หรือเว้นว่างเพื่อใช้โลโก้เดิม</p>
+      <div class="aform">${imgField('set_logo',SETTINGS.logo)}</div>
+      <button class="btn btn-primary btn-sm" style="margin-top:12px" onclick="saveLogo()">บันทึกโลโก้</button>
     </div>
     <div class="danger-zone">
       <h3 style="font-size:16px;margin-bottom:6px;color:#f87171">Danger Zone</h3>
@@ -1416,6 +1456,88 @@ async function resetProgress(){
   if(!confirm('\u0e25\u0e49\u0e32\u0e07 XP/Level/Streak/Badge \u0e02\u0e2d\u0e07\u0e04\u0e38\u0e13?'))return;
   P=freshProfile();await saveProfile();await syncLeaderboard();renderProfile();toast('\u21ba \u0e25\u0e49\u0e32\u0e07\u0e04\u0e27\u0e32\u0e21\u0e04\u0e37\u0e1a\u0e2b\u0e19\u0e49\u0e32\u0e41\u0e25\u0e49\u0e27');
 }
+
+/* ----- PICTURES ----- */
+function escA(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');}
+function imgField(id,val,oninp){
+  val=val||'';
+  return `<label>รูปภาพ (วางลิงก์รูป หรือกดอัปโหลด)</label>
+    <input id="${id}" value="${escA(val)}" placeholder="https://..." ${oninp?`oninput="${oninp}"`:''} onchange="imgPrev('${id}')">
+    <div style="display:flex;gap:10px;align-items:center;margin-top:8px;flex-wrap:wrap">
+      <label class="abtn" style="cursor:pointer;margin:0">📷 อัปโหลดรูป<input type="file" accept="image/*" style="display:none" onchange="pickImage(this,'${id}')"></label>
+      <button type="button" class="abtn del" onclick="clearImg('${id}')">ลบรูป</button>
+      <img id="${id}_pv" src="${escA(val)}" style="height:64px;border-radius:8px;${val?'':'display:none'}">
+    </div>`;
+}
+function imgPrev(id){const v=document.getElementById(id).value.trim();const pv=document.getElementById(id+'_pv');if(pv){pv.src=v;pv.style.display=v?'block':'none';}}
+function clearImg(id){const el=document.getElementById(id);el.value='';el.dispatchEvent(new Event('input'));imgPrev(id);}
+function pickImage(inp,id){
+  const f=inp.files&&inp.files[0];if(!f)return;
+  const rd=new FileReader();
+  rd.onload=()=>{const im=new Image();im.onload=()=>{
+    const max=720;let w=im.width,h=im.height;if(w>max){h=Math.round(h*max/w);w=max;}
+    const cv=document.createElement('canvas');cv.width=w;cv.height=h;cv.getContext('2d').drawImage(im,0,0,w,h);
+    const el=document.getElementById(id);el.value=cv.toDataURL('image/jpeg',.8);el.dispatchEvent(new Event('input'));imgPrev(id);
+  };im.src=rd.result;};
+  rd.readAsDataURL(f);
+}
+function applyBrand(){
+  const src=SETTINGS.logo||MARK_IMG;
+  ['navLogo','loaderLogo','heroMark','footLogo','loginLogo'].forEach(i=>{const el=document.getElementById(i);if(el)el.src=src;});
+  document.querySelectorAll('.logo-txt,.fl').forEach(e=>e.textContent=SETTINGS.brandName||'ENDOORA');
+}
+async function saveLogo(){SETTINGS.logo=document.getElementById('set_logo').value.trim();await DB.set('cms:settings',SETTINGS,true);applyBrand();toast('✅ บันทึกโลโก้แล้ว');}
+
+/* ----- SITE TEXT (no code) ----- */
+function renderAdminText(){
+  const rows=Object.keys(DICT).map(k=>{
+    const o=DICT_ORIG[k]||{};const name=String(o.en||k).replace(/<[^>]+>/g,' ').slice(0,60);
+    return `<div class="panel txrow" data-s="${escA((k+' '+(DICT[k].en||'')+' '+(DICT[k].th||'')).toLowerCase())}" style="margin-bottom:12px">
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px">${escA(name)}</div>
+      <div class="aform"><label>English</label><textarea data-k="${k}" data-l="en" rows="2">${escA(DICT[k].en||'')}</textarea>
+      <label>ไทย</label><textarea data-k="${k}" data-l="th" rows="2">${escA(DICT[k].th||'')}</textarea></div></div>`;}).join('');
+  document.getElementById('adminBody').innerHTML=`
+    <div class="asec-head"><h3>ข้อความบนเว็บไซต์ (${Object.keys(DICT).length})</h3>
+      <button class="btn btn-primary btn-sm" onclick="saveSiteText()">บันทึกข้อความ</button></div>
+    <p class="thai" style="color:var(--muted);font-size:13px;margin-bottom:12px">แก้ข้อความทั้งภาษาอังกฤษและไทยได้ที่นี่ ไม่ต้องแก้โค้ด · ทุกครั้งที่บันทึกจะย้อนกลับได้ในแท็บ History</p>
+    <div class="aform" style="margin-bottom:14px"><input placeholder="🔍 ค้นหาข้อความ..." oninput="filterText(this.value)"></div>
+    ${rows}`;
+}
+function filterText(q){q=q.toLowerCase();document.querySelectorAll('#adminBody .txrow').forEach(r=>{r.style.display=r.dataset.s.includes(q)?'':'none';});}
+async function saveSiteText(){
+  const tx={};
+  document.querySelectorAll('#adminBody textarea[data-k]').forEach(t=>{const k=t.dataset.k,l=t.dataset.l,o=(DICT_ORIG[k]||{})[l]||'';if(t.value!==o){(tx[k]=tx[k]||{})[l]=t.value;}});
+  await DB.set('cms:text',tx,true);applyTextOverrides(tx);applyLang();toast('✅ บันทึกข้อความแล้ว');
+}
+
+/* ----- HISTORY / REWIND ----- */
+async function renderAdminHistory(){
+  const h=(await DB.get(HIST_KEY,true))||[];
+  const rows=h.map(e=>`<tr>
+    <td>${new Date(e.ts).toLocaleString('th-TH')}</td>
+    <td><b>${escA(e.label)}</b><div style="color:var(--muted);font-size:12px">โดย ${escA(e.by||'Admin')}</div></td>
+    <td class="thai" style="color:var(--muted);font-size:13px">${histSummary(e)}</td>
+    <td><div class="arow-act"><button class="abtn" onclick="rewindTo('${e.id}')">↺ ย้อนกลับ</button></div></td></tr>`).join('');
+  document.getElementById('adminBody').innerHTML=`
+    <div class="asec-head"><h3>ประวัติการแก้ไข (${h.length})</h3></div>
+    <p class="thai" style="color:var(--muted);font-size:13px;margin-bottom:12px">ทุกการแก้ไขถูกเก็บไว้ ${HIST_MAX} ครั้งล่าสุด · กด "ย้อนกลับ" เพื่อคืนส่วนนั้นเป็นแบบก่อนการแก้ไข · การย้อนกลับเองก็ย้อนกลับได้อีก</p>
+    ${h.length?`<table class="atable"><thead><tr><th>เวลา</th><th>ส่วน</th><th>ก่อนแก้</th><th></th></tr></thead><tbody>${rows}</tbody></table>`:empt('ยังไม่มีประวัติการแก้ไข')}`;
+}
+function histSummary(e){
+  if(Array.isArray(e.prev))return e.prev.length+' รายการ';
+  if(e.key==='cms:text')return e.prev&&Object.keys(e.prev).length?Object.keys(e.prev).length+' ข้อความที่แก้ไว้':'ข้อความเดิมทั้งหมด';
+  if(e.key==='cms:settings')return 'ชื่อแบรนด์ / PIN / โลโก้';
+  return '';
+}
+async function rewindTo(id){
+  const h=(await DB.get(HIST_KEY,true))||[];const e=h.find(x=>x.id===id);if(!e)return;
+  if(!confirm('ย้อนกลับ "'+e.label+'" เป็นแบบก่อนการแก้ไขเมื่อ '+new Date(e.ts).toLocaleString('th-TH')+' ?'))return;
+  let v=e.prev;if(e.key==='cms:text'&&!v)v={};
+  await DB.set(e.key,v,true);
+  await loadCMS();renderFeatured();if(typeof renderLessons==='function')renderLessons();applyLang();
+  renderAdminHistory();toast('↺ ย้อนกลับแล้ว');
+}
+
 function closeAdminModal(){document.getElementById('adminModal').classList.remove('show');}
 
 
