@@ -394,7 +394,21 @@
   .lang-tog span.on{background:rgba(139,92,246,.25);color:#fff}
   @keyframes fadeIn{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:scale(1)}}
   #divInput::placeholder{color:rgba(255,255,255,.3)}
+  /* watch (published videos from the database) */
+  .watch{display:grid;grid-template-columns:repeat(2,1fr);gap:20px}
+  .wcard{border-radius:16px;overflow:hidden;border:1px solid var(--line);background:var(--panel)}
+  .wcard .wframe{position:relative;padding-top:56.25%;background:#000 center/cover no-repeat;cursor:pointer}
+  .wcard .wframe iframe{position:absolute;inset:0;width:100%;height:100%;border:0}
+  .wcard .wframe .wplay{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:64px;height:64px;
+    border:0;border-radius:50%;background:rgba(255,255,255,.92);color:#080812;display:grid;place-items:center;cursor:pointer;
+    box-shadow:0 8px 30px rgba(0,0,0,.45);transition:.2s}
+  .wcard .wframe:hover .wplay{transform:translate(-50%,-50%) scale(1.08)}
+  .wcard .body{padding:14px 16px 16px}
+  .wcard .body .h{font-size:15px;font-weight:700;margin-bottom:3px}
+  .wcard .body .s{font-size:12px;color:var(--muted)}
+  .wcard .body .d{font-size:13px;color:#b8b8cf;line-height:1.6;margin-top:8px}
   @media(max-width:1100px){
+    .watch{grid-template-columns:1fr}
     .hero{grid-template-columns:1fr}.hero-art{min-height:300px}
     .worlds{grid-template-columns:1fr}.cards{grid-template-columns:repeat(2,1fr)}
     .comm{grid-template-columns:repeat(2,1fr)}.nav-links{display:none}
@@ -500,6 +514,11 @@
 
     <div class="secrow"><h2 data-i18n="lbl_featured">Featured This Week</h2><a>View all</a></div>
     <div class="cards" id="featured"></div>
+
+    <div id="watchWrap" style="display:none">
+      <div class="secrow"><h2 data-i18n="lbl_watch">Watch</h2></div>
+      <div class="watch" id="watchList"></div>
+    </div>
 
     <div class="secrow"><h2 data-i18n="lbl_community">Community Highlight</h2><a onclick="go('community')">View all</a></div>
     <div class="comm" id="commHome"></div>
@@ -1199,6 +1218,7 @@ const DICT={
  comm_lead:{en:'Your profile and the ranking of travelers in the Endoora universe.',th:'\u0e42\u0e1b\u0e23\u0e44\u0e1f\u0e25\u0e4c\u0e02\u0e2d\u0e07\u0e04\u0e38\u0e13 \u0e41\u0e25\u0e30\u0e2d\u0e31\u0e19\u0e14\u0e31\u0e1a\u0e19\u0e31\u0e01\u0e40\u0e14\u0e34\u0e19\u0e17\u0e32\u0e07\u0e43\u0e19\u0e08\u0e31\u0e01\u0e23\u0e27\u0e32\u0e25 Endoora'},
  lbl_worlds:{en:'The 3 Worlds of Endoora',th:'3 \u0e42\u0e25\u0e01\u0e41\u0e2b\u0e48\u0e07 Endoora'},
  lbl_featured:{en:'Featured This Week',th:'\u0e04\u0e2d\u0e19\u0e40\u0e17\u0e19\u0e15\u0e4c\u0e41\u0e19\u0e30\u0e19\u0e33\u0e2a\u0e31\u0e1b\u0e14\u0e32\u0e2b\u0e4c\u0e19\u0e35\u0e49'},
+ lbl_watch:{en:'Watch',th:'\u0e14\u0e39\u0e27\u0e34\u0e14\u0e35\u0e42\u0e2d'},
  lbl_community:{en:'Community Highlight',th:'\u0e44\u0e2e\u0e44\u0e25\u0e15\u0e4c\u0e08\u0e32\u0e01\u0e04\u0e2d\u0e21\u0e21\u0e39\u0e19\u0e34\u0e15\u0e35\u0e49'},
  learn_subjects:{en:'Subjects',th:'\u0e27\u0e34\u0e0a\u0e32'},
  learn_all:{en:'All',th:'\u0e17\u0e31\u0e49\u0e07\u0e2b\u0e21\u0e14'},
@@ -1220,7 +1240,42 @@ function applyLang(){
   const tg=document.getElementById('langTog');if(tg)tg.querySelectorAll('span').forEach(s=>s.classList.toggle('on',s.dataset.l===LANG));
   document.documentElement.lang=LANG;
 }
-function setLang(l){LANG=l;DB.set('user:lang',l);applyLang();if(curView==='door')renderLearn();}
+function setLang(l){LANG=l;DB.set('user:lang',l);applyLang();renderWatch();if(curView==='door')renderLearn();}
+
+/* ===== WATCH: published videos (read-only, status = 'published') ===== */
+let VIDEOS=[];
+async function loadVideos(){
+  try{
+    const h=SUPA.token?SUPA._h():{apikey:SUPABASE_ANON_KEY};
+    const q='?select=id,youtube_id,title_en,title_th,description_en,description_th,series_en,series_th,duration_seconds,published_at&status=eq.published&order=published_at.desc.nullslast&limit=12';
+    const r=await fetch(SUPABASE_URL+'/rest/v1/videos'+q,{headers:h});
+    const a=r.ok?await r.json():[];
+    VIDEOS=Array.isArray(a)?a.filter(v=>/^[\w-]{11}$/.test(v.youtube_id||'')):[];
+  }catch(e){console.warn('videos',e);VIDEOS=[];}
+}
+function fmtDur(s){if(!s)return '';const m=Math.floor(s/60),x=String(s%60).padStart(2,'0');return m+':'+x;}
+function renderWatch(){
+  const wrap=document.getElementById('watchWrap');if(!wrap)return;
+  if(!VIDEOS.length){wrap.style.display='none';return;}
+  wrap.style.display='';
+  const th=LANG==='th';
+  document.getElementById('watchList').innerHTML=VIDEOS.map(v=>{
+    const title=(th?v.title_th:v.title_en)||v.title_en||v.title_th||'';
+    const series=(th?v.series_th:v.series_en)||v.series_en||v.series_th||'';
+    const desc=(th?v.description_th:v.description_en)||'';
+    const meta=[series,fmtDur(v.duration_seconds)].filter(Boolean).join(' · ');
+    return `<div class="wcard">
+      <div class="wframe" data-yt="${escA(v.youtube_id)}" style="background-image:url('https://i.ytimg.com/vi/${escA(v.youtube_id)}/hqdefault.jpg')" onclick="playWatch(this)">
+        <button class="wplay" aria-label="Play ${escA(title)}"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg></button>
+      </div>
+      <div class="body"><div class="h">${escA(title)}</div>${meta?`<div class="s">${escA(meta)}</div>`:''}${desc?`<div class="d thai">${escA(desc)}</div>`:''}</div>
+    </div>`;}).join('');
+}
+function playWatch(el){
+  const id=el.getAttribute('data-yt');if(!/^[\w-]{11}$/.test(id||''))return;
+  el.onclick=null;el.style.cursor='default';
+  el.innerHTML='<iframe src="https://www.youtube-nocookie.com/embed/'+id+'?autoplay=1&rel=0" title="YouTube video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen></iframe>';
+}
 
 function empt(msg){return '<p style="color:var(--muted);padding:30px 0;text-align:center">'+msg+'</p>'}
 function clone(x){return JSON.parse(JSON.stringify(x))}
@@ -1697,12 +1752,14 @@ async function boot(){
   await syncLeaderboard();
   await initDivination();
   renderFeatured();
+  await loadVideos();
   renderCommunityHome();
   renderProfile();
   if(SETTINGS.brandName!=='ENDOORA'){document.querySelectorAll('.logo-txt,.fl').forEach(e=>e.textContent=SETTINGS.brandName);}
   updateRoleUI();
   LANG=(await DB.get('user:lang'))||'en';
   applyLang();
+  renderWatch();
   document.getElementById('loader').classList.add('hide');
 }
 (async function init(){
